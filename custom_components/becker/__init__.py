@@ -10,6 +10,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_DEVICE, CONF_FILENAME, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryError
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -30,6 +31,7 @@ from .rf_device import PyBecker
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = [Platform.COVER]
+CONFIG_SCHEMA = cv.platform_only_config_schema(DOMAIN)
 BOOT_ID_PATH = Path("/proc/sys/kernel/random/boot_id")
 BOOT_STORE_KEY = f"{DOMAIN}.host_boot"
 BOOT_ISSUE_ID = "host_reboot"

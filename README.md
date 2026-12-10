@@ -1,7 +1,7 @@
 # Becker Centronic USB for Home Assistant
 
 > [!WARNING]
-> **Current version: `0.4.2-beta.3`.** Requires Home Assistant Core **2026.10.2 or newer**.
+> **Current version: `0.4.2-beta.3`.** Requires Home Assistant Core **2026.11.0 or newer**.
 > Back up the sender-counter database before changing installations. Only one controller may use the Becker stick and its database at a time.
 
 This integration controls Becker Centronic roller shutters and venetian blinds through a Becker Centronic USB stick (order numbers 4035 200 041 0 and 4035 000 041 0). It also supports compatible Roto roof-window receivers.
@@ -24,8 +24,8 @@ This integration creates one Becker USB hub entry. Each configured cover appears
 
 ## Install
 
-Home Assistant Core 2026.10.2 is the minimum supported version. Automated tests
-target both 2026.10.2 and 2026.12.1. This version uses the entry-scoped device registry API and public
+Home Assistant Core 2026.11.0 is the minimum supported version. Automated tests
+target both 2026.11.0 and 2026.12.1. Core now supplies pyserial itself; it must not be duplicated in a custom integration manifest. Users on older Home Assistant versions can retain `0.4.2-beta.2` until upgrading Core. This version uses the entry-scoped device registry API and public
 child-device helpers without a deprecated lookup fallback. During setup, only
 an unused extra USB hub device from beta 3 is removed. Devices with entities
 (including disabled entities), child devices, via-device dependents or user
@@ -39,7 +39,7 @@ The repository is not yet listed in the shared catalog; the link offers to add i
 
 This fork uses the `becker` domain. Install only one Becker USB integration repository at a time; it cannot coexist with another repository using the same domain. Back up the current sender database before replacing an older integration. Keep the existing database and configured channels when migrating.
 
-### HACS (older Home Assistant versions)
+### HACS (existing HACS installations)
 
 1. In HACS, open the menu and choose **Custom repositories**.
 2. Add [this repository](https://github.com/tkarle/hass-becker-component-plus-pybecker) as an Integration.
