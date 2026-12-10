@@ -111,7 +111,7 @@ class _BeckerWorker(threading.Thread):
                     request = self._requests.get(timeout=0.05)
                 except queue.Empty:
                     continue
-                self._handle(request)
+                self._handle_request(request)
         finally:
             self._connected.clear()
             if self._connection is not None:
@@ -124,7 +124,7 @@ class _BeckerWorker(threading.Thread):
     def stop_worker(self) -> None:
         self._stop_event.set()
 
-    def _handle(self, request: _Request) -> None:
+    def _handle_request(self, request: _Request) -> None:
         if request.future.cancelled():
             return
         try:
