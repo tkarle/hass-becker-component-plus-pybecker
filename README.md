@@ -1,7 +1,7 @@
 # Becker Centronic USB for Home Assistant
 
 > [!WARNING]
-> **Current version: `0.4.2-beta.2`.** Requires Home Assistant Core **2026.10.2 or newer**.
+> **Current version: `0.4.2-beta.3`.** Requires Home Assistant Core **2026.10.2 or newer**.
 > Back up the sender-counter database before changing installations. Only one controller may use the Becker stick and its database at a time.
 
 This integration controls Becker Centronic roller shutters and venetian blinds through a Becker Centronic USB stick (order numbers 4035 200 041 0 and 4035 000 041 0). It also supports compatible Roto roof-window receivers.
@@ -24,15 +24,22 @@ This integration creates one Becker USB hub entry. Each configured cover appears
 
 ## Install
 
-Home Assistant Core 2026.10.2 is the minimum supported version and the pinned
-test target. This version uses the entry-scoped device registry API and public
+Home Assistant Core 2026.10.2 is the minimum supported version. Automated tests
+target both 2026.10.2 and 2026.12.1. This version uses the entry-scoped device registry API and public
 child-device helpers without a deprecated lookup fallback. During setup, only
 an unused extra USB hub device from beta 3 is removed. Devices with entities
 (including disabled entities), child devices, via-device dependents or user
 assignments are retained with a warning for manual review. Existing cover devices
 and their assignments are preserved.
 
-### HACS
+### Marketplace (Home Assistant 2026.11 and newer)
+
+[Open this repository in your Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=tkarle&repository=hass-becker-component-plus-pybecker&category=integration).
+The repository is not yet listed in the shared catalog; the link offers to add it as a custom repository. Install the integration, restart when prompted, then continue below.
+
+This fork uses the `becker` domain. Install only one Becker USB integration repository at a time; it cannot coexist with another repository using the same domain. Back up the current sender database before replacing an older integration. Keep the existing database and configured channels when migrating.
+
+### HACS (older Home Assistant versions)
 
 1. In HACS, open the menu and choose **Custom repositories**.
 2. Add [this repository](https://github.com/tkarle/hass-becker-component-plus-pybecker) as an Integration.
@@ -46,11 +53,13 @@ Copy the folder `custom_components/becker` from this repository into the `custom
 
 ## Add the integration
 
-Before starting, locate the existing Becker sender-counter database. The default path is `/config/centronic-stick.db`. The UI setup validates this file and reuses it; it does not create, reset or replace it. The file must be inside the Home Assistant configuration directory.
+Choose the setup route that matches your installation. A previously used sender needs its **latest** counter database, normally `/config/centronic-stick.db`. Creating a new file does not recover lost counters. All databases must stay inside the Home Assistant configuration directory, outside the integration folder so updates preserve them.
+
+### Existing installation
 
 1. In Home Assistant, go to **Settings → Devices & services → Add integration** and search for **Becker**.
-2. Choose the USB serial device. Prefer the stable `/dev/serial/by-id` path when it is available.
-3. Enter the path to the existing sender-counter database. The default is `/config/centronic-stick.db`.
+2. Choose **Use an existing counter database**, then the USB serial device. Prefer the stable `/dev/serial/by-id` path when it is available.
+3. Enter the path to the latest existing sender-counter database. This route never creates or replaces it.
 4. Add a cover:
    - **Name**: the name Home Assistant will show.
    - **Sender unit and channel**: choose one of the offered unit:channel pairs. Only sender units already present in the database are offered.
@@ -60,6 +69,20 @@ Before starting, locate the existing Becker sender-counter database. The default
 5. Finish the flow. The Becker hub and its cover devices appear under **Settings → Devices & services**.
 
 The same sender unit can address multiple channels. Do not add a channel twice. The integration supports sender units 1–5 and channels 1–7.
+
+### First installation with a new stick
+
+1. Add **Becker** under **Settings → Devices & services** and choose **Set up a new stick**.
+2. Select the serial device and a new database path. Confirm that there are no existing sender counters to preserve. An existing file or symlink is always refused.
+3. Finish setup. This creates an empty hub and five unconfigured sender units. It sends no radio commands and does not add a cover yet.
+4. Open **Configure → Pair a new receiver**. Choose a name, cover type and unused sender-unit/channel pair.
+5. Put only the intended receiver into programming mode with its existing master remote, following its manual. Confirm readiness and submit to send one pairing sequence.
+6. Observe the receiver. Confirm successful pairing in the next form only after the receiver physically acknowledges it. This adds the cover and reloads the hub. Cancelling leaves the cover unadded; the reserved counters remain consumed.
+7. Configure travel times, remote IDs and slat options as needed. Check ordinary movement physically before relying on the estimate.
+
+The integration cannot detect the receiver's acknowledgement. A successful serial write is not evidence that pairing succeeded. After a send error, inspect the receiver before deliberately starting another attempt; the integration does not automatically retry.
+
+The five sender identities are the legacy `1737b`–`1737f`. Run only one controller for these identities and retain its database. Do not create a second independent database for receivers already using these senders. A new file starts counters at zero and is only suitable for a genuinely new setup.
 
 ### Position tracking
 
@@ -92,7 +115,7 @@ existing behavior; use the close action to send another normal DOWN command.
 3. Choose **USB hub and counter database** to change the serial device or select another existing, valid database.
 4. Choose **Configure a cover**, select the cover, and edit its options.
 
-The cover's sender unit and channel stay fixed when editing. Its entity ID also stays tied to that channel. The current settings flow edits covers already in the hub; adding covers is available during initial setup.
+The cover's sender unit and channel stay fixed when editing. Its entity ID also stays tied to that channel. **Add an already learned cover** adds another existing receiver/channel without transmitting; **Pair a new receiver** teaches an unused channel using the explicit two-step confirmation above.
 
 ### Cover options
 
@@ -244,9 +267,7 @@ Pairing and cover actions transmit radio commands. The integration cannot confir
 
 ## After a Home Assistant host reboot
 
-A cold host reboot can leave the USB stick visible while its radio connection no longer works. If the integration displays **Becker USB stick: check required after host reboot**, follow its instruction: reconnect the USB stick and verify one cover physically before relying on normal operation. A Home Assistant Core restart alone does not normally require this check.
-
-If Home Assistant Core restarts again shortly after a host reboot, the notification may not remain visible. If the stick is unresponsive after a cold boot, reconnect it and verify one cover physically even when the notification is absent.
+A cold host reboot can leave the USB stick visible while its radio connection no longer works. The integration creates **Check the Becker USB stick after a host restart** under **Settings → System → Repairs**. Reconnect the stick and verify one cover physically before acknowledging the repair. The reminder survives further Home Assistant Core restarts until acknowledged. A new host reboot creates a new reminder, including after an earlier reminder was ignored. A Core restart alone does not create one.
 
 ## Troubleshooting
 

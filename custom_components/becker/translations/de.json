@@ -2,18 +2,6 @@
   "title": "Becker Centronic USB",
   "config": {
     "step": {
-      "user": {
-        "title": "Becker-USB-Hub einrichten",
-        "description": "Wähle den Becker-USB-Stick und eine vorhandene Rolling-Counter-Datenbank. Die Benutzeroberfläche erstellt oder ersetzt diese Datenbank niemals.",
-        "data": {
-          "device": "Serielles Gerät",
-          "filename": "Vorhandene Counter-Datenbank"
-        },
-        "data_description": {
-          "device": "Verwende möglichst den stabilen Pfad unter /dev/serial/by-id.",
-          "filename": "Muss eine vorhandene centronic-stick.db im Home-Assistant-Konfigurationsordner sein."
-        }
-      },
       "import_yaml": {
         "title": "Vorhandene Becker-Einrichtung übernehmen",
         "description": "Gefunden: {cover_count} Rollläden/Jalousien an {device} mit {database}. Mit Weiter wird diese Einrichtung in einen zunächst passiven UI-Hub kopiert. YAML bleibt aktiv, bis du die Umstellung ausdrücklich abschließt."
@@ -28,6 +16,34 @@
           "intermediate_position": "Angelernte Zwischenposition aktivieren",
           "add_another": "Weiteres Element hinzufügen"
         }
+      },
+      "existing": {
+        "title": "Becker-USB-Hub einrichten",
+        "description": "Wähle den Becker-USB-Stick und eine vorhandene Rolling-Counter-Datenbank. Die Benutzeroberfläche erstellt oder ersetzt diese Datenbank niemals.",
+        "data": {
+          "device": "Serielles Gerät",
+          "filename": "Vorhandene Counter-Datenbank"
+        },
+        "data_description": {
+          "device": "Verwende möglichst den stabilen Pfad unter /dev/serial/by-id.",
+          "filename": "Muss eine vorhandene centronic-stick.db im Home-Assistant-Konfigurationsordner sein."
+        }
+      },
+      "user": {
+        "title": "Becker Centronic USB einrichten",
+        "menu_options": {
+          "existing": "Vorhandene Counter-Datenbank verwenden",
+          "new_hub": "Neuen Stick einrichten"
+        }
+      },
+      "new_hub": {
+        "title": "Neuen Becker-Stick einrichten",
+        "description": "Nur für die Ersteinrichtung verwenden. Wurde dieser Sender bereits benutzt, übernimm seine neueste Counter-Datenbank. Eine neue Datenbank kann verlorene Senderzähler nicht wiederherstellen. Hier werden keine Funkbefehle gesendet. Öffne anschließend Konfigurieren → Neuen Empfänger anlernen. Nur eine Steuerung darf diese Senderkennungen verwenden.",
+        "data": {
+          "device": "Serielles Gerät",
+          "filename": "Neue Counter-Datenbank",
+          "confirm_new_database": "Dies ist eine Ersteinrichtung; es müssen keine vorhandenen Senderzähler erhalten bleiben."
+        }
       }
     },
     "error": {
@@ -37,7 +53,10 @@
       "invalid_cover_config": "Die vorhandenen Rollladen-/Jalousie-Daten konnten nicht sicher übernommen werden.",
       "device_not_found": "Das gewählte serielle Gerät ist momentan nicht verfügbar.",
       "duplicate_channel": "Dieser Kanal wurde bereits hinzugefügt.",
-      "sender_not_configured": "Dieser Sender ist in der gewählten Datenbank nicht angelernt."
+      "sender_not_configured": "Dieser Sender ist in der gewählten Datenbank nicht angelernt.",
+      "new_database_not_confirmed": "Bestätige die Ersteinrichtung. Verwende bei einem bereits benutzten Sender dessen neueste Datenbank.",
+      "database_exists": "An diesem Pfad existiert bereits eine Datei. Wähle die Übernahme der vorhandenen Datenbank; sie wird nicht überschrieben.",
+      "database_creation_failed": "Die Datenbank konnte nicht angelegt werden. Prüfe Pfad, freien Speicher und Schreibrechte."
     },
     "abort": {
       "already_configured": "Dieser Becker-USB-Hub ist bereits eingerichtet.",
@@ -51,7 +70,9 @@
         "title": "Becker-Einstellungen",
         "menu_options": {
           "hub": "USB-Hub und Counter-Datenbank",
-          "select_cover": "Rollladen/Jalousie konfigurieren"
+          "select_cover": "Rollladen/Jalousie konfigurieren",
+          "add_cover": "Bereits angelernten Behang hinzufügen",
+          "pair_cover": "Neuen Empfänger anlernen"
         }
       },
       "activate": {
@@ -108,6 +129,32 @@
           "intermediate_position_up": "Home-Assistant-Position in Prozent für das angelernte Ziel bei Doppel-AUF.",
           "intermediate_position_down": "Home-Assistant-Position in Prozent für das angelernte Ziel bei Doppel-AB."
         }
+      },
+      "add_cover": {
+        "title": "Bereits angelernten Behang hinzufügen",
+        "description": "Wähle den Kanal, den dieser Empfänger bereits gelernt hat. Hier werden keine Funkbefehle gesendet. Soll der Empfänger einen neuen Kanal lernen, wähle stattdessen Neuen Empfänger anlernen.",
+        "data": {
+          "friendly_name": "Name",
+          "channel": "Sender und Kanal",
+          "cover_type": "Behangtyp"
+        }
+      },
+      "pair_cover": {
+        "title": "Neuen Empfänger anlernen",
+        "description": "Versetze ausschließlich den gewünschten Empfänger mit seinem bisherigen Mastersender gemäß Anleitung in Lernbereitschaft. Wähle einen freien Kanal. Mit gesetztem Häkchen und Absenden wird eine Anlernfolge gesendet; der Empfänger kann sich zur Bestätigung bewegen. Keine weitere Steuerung darf denselben Stick oder dieselbe Senderdatenbank verwenden.",
+        "data": {
+          "friendly_name": "Name",
+          "channel": "Sender und Kanal",
+          "cover_type": "Behangtyp",
+          "receiver_ready": "Der gewünschte Empfänger ist lernbereit; Anlernfolge senden."
+        }
+      },
+      "confirm_pairing": {
+        "title": "Anlernen von {name} bestätigen",
+        "description": "Hat der gewünschte Empfänger das erfolgreiche Anlernen vor Ort gemäß seiner Anleitung bestätigt? Home Assistant kann das nicht feststellen. Hier werden keine weiteren Befehle gesendet. Ohne Bestätigung abbrechen und den Empfänger vor einem erneuten Versuch prüfen.",
+        "data": {
+          "receiver_confirmed": "Der gewünschte Empfänger hat das erfolgreiche Anlernen vor Ort bestätigt."
+        }
       }
     },
     "error": {
@@ -118,7 +165,21 @@
       "device_not_found": "Das gewählte serielle Gerät ist momentan nicht verfügbar.",
       "invalid_cover_config": "Diese Einstellungen sind nicht gültig.",
       "invalid_remote_id": "Verwende fünf Hex-Zeichen, einen Doppelpunkt und ein Kanalzeichen, zum Beispiel 12345:2.",
-      "tilt_requires_intermediate": "Die Lamellensteuerung über Zwischenpositionen benötigt aktivierte angelernte Zwischenpositionen."
+      "tilt_requires_intermediate": "Die Lamellensteuerung über Zwischenpositionen benötigt aktivierte angelernte Zwischenpositionen.",
+      "duplicate_or_unconfigured_channel": "Wähle einen freien Kanal aus der Liste.",
+      "name_required": "Gib einen Namen ein.",
+      "pairing_not_ready": "Bestätige vor dem Senden, dass der gewünschte Empfänger lernbereit ist.",
+      "hub_not_ready": "Der gewählte Becker-Hub ist nicht aktiv. Prüfe zuerst den Integrationsstatus.",
+      "pairing_failed": "Die Anlernfolge konnte nicht abgeschlossen werden. Zähler können bereits verbraucht sein. Prüfe den Empfänger vor einem ausdrücklich gestarteten neuen Versuch.",
+      "receiver_not_confirmed": "Bestätige erst nach der realen Anlernquittung des Empfängers."
+    },
+    "abort": {
+      "invalid_database": "Die bisherige Counter-Datenbank fehlt oder ist ungültig. Stelle den Zugriff auf die neueste Datenbank wieder her; lege keinen Ersatz an.",
+      "no_channels_available": "Es sind keine passenden freien Kanäle verfügbar. Verwende bei einem neuen Sender Neuen Empfänger anlernen.",
+      "pairing_not_started": "Es wartet keine erfolgreich gesendete Anlernfolge auf Bestätigung.",
+      "channel_already_added": "Dieser Kanal wurde bereits hinzugefügt.",
+      "hub_changed": "Der Hub wurde während des Anlernens geändert. Prüfe seine aktuellen Einstellungen vor dem Hinzufügen.",
+      "sender_not_configured": "Der gewählte Sender ist in der Datenbank nicht mehr konfiguriert."
     }
   },
   "selector": {
@@ -133,6 +194,19 @@
         "none": "Deaktiviert",
         "intermediate": "Angelernte Zwischenpositionen",
         "blind": "Jalousie-Lamellen mit kurzem Impuls"
+      }
+    }
+  },
+  "issues": {
+    "host_reboot": {
+      "title": "Becker-USB-Stick nach Host-Neustart prüfen",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Becker-USB-Stick nach Host-Neustart prüfen",
+            "description": "Der Home-Assistant-Host wurde neu gestartet. Der Becker-USB-Stick kann sichtbar sein, obwohl er nicht sendet. Verbinde ihn erneut und prüfe einen Behang vor Ort, bevor du dich auf den Betrieb verlässt. Home Assistant kann den Funkempfang nicht bestätigen. Bestätige erst nach dieser Prüfung. Ein Core-Neustart löscht diesen Hinweis nicht."
+          }
+        }
       }
     }
   }

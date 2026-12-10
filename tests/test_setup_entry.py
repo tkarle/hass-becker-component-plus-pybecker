@@ -12,8 +12,10 @@ from homeassistant.config_entries import ConfigEntries, ConfigEntry
 from homeassistant.const import CONF_DEVICE, CONF_FILENAME
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryError
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import label_registry as lr
 
 from custom_components import becker
 from custom_components.becker.const import (
@@ -33,6 +35,7 @@ def registry_env(tmp_path):
     async def create():
         hass = HomeAssistant(str(tmp_path))
         hass.config_entries = ConfigEntries(hass, {})
+        await hass.config_entries.async_initialize()
         entries = [
             ConfigEntry(
                 domain=DOMAIN,
@@ -57,6 +60,11 @@ def registry_env(tmp_path):
         entities = er.async_get(hass)
         await devices.async_load(load_empty=True)
         await entities.async_load(load_empty=True)
+        await ar.async_load(hass, load_empty=True)
+        await lr.async_load(hass, load_empty=True)
+        area = ar.async_get(hass).async_create("Living room")
+        keep = lr.async_get(hass).async_create("Keep")
+        sun = lr.async_get(hass).async_create("Sun")
         try:
             with (
                 patch.object(becker.PyBecker, "async_setup", AsyncMock()) as setup,
@@ -80,6 +88,7 @@ def registry_env(tmp_path):
                     hass=hass, entry=entries[0], others=entries[1:], devices=devices,
                     entities=entities, setup=setup, shutdown=shutdown,
                     forward=forward, unload=unload,
+                    area=area, keep=keep, sun=sun,
                 )
         finally:
             await hass.async_block_till_done()
@@ -197,6 +206,10 @@ def test_preserve_ambiguous_or_customized_hub(registry_env, change, caplog):
                 update = {"new_identifiers": change["identifiers"]}
             elif "connections" in change:
                 update = {"new_connections": change["connections"]}
+            elif "area_id" in change:
+                update = {"area_id": env.area.id}
+            elif "labels" in change:
+                update = {"labels": {env.keep.label_id}}
             else:
                 update = change
             hub = env.devices.async_update_device(hub.id, **update)
@@ -216,7 +229,7 @@ def test_cover_device_and_assignments_unchanged(registry_env):
                 manufacturer=MANUFACTURER, name="Wohnzimmer rechts",
             )
             cover = env.devices.async_update_device(
-                cover.id, area_id="living-room", name_by_user="My blind", labels={"sun"}
+                cover.id, area_id=env.area.id, name_by_user="My blind", labels={env.sun.label_id}
             )
             entity = env.entities.async_get_or_create(
                 "cover", DOMAIN, "becker_2_4", config_entry=env.entry,

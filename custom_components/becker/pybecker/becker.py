@@ -27,10 +27,11 @@ COMMAND_UP5 = 0x24
 COMMAND_DOWN = 0x40
 COMMAND_DOWN5 = 0x44
 COMMAND_HALT = 0x10
+COMMAND_PAIR = 0x80
 COMMAND_PAIR2 = 0x81
 
 COMMUNICATION_DELAY = 0.3
-PAIRING_DELAY = 0.1
+PAIRING_DELAY = 0.3
 RECONNECT_DELAY = 2.0
 QUEUE_SIZE = 100
 CHANNEL_PATTERN = re.compile(r"(?:(?P<unit>[1-5]):)?(?P<channel>[1-7]|15)\Z")
@@ -203,10 +204,17 @@ class _BeckerWorker(threading.Thread):
             "RELEASE": (COMMAND_RELEASE,),
             "DOWN": (COMMAND_DOWN,),
             "DOWN2": (COMMAND_DOWN5,),
-            # Reproduce the proven legacy programming-button sequence. A single
-            # PAIR2 only causes the first acknowledgement on these receivers; the
-            # release and second PAIR2 produce the final double acknowledgement.
-            "TRAIN": (COMMAND_PAIR2, COMMAND_RELEASE, COMMAND_PAIR2),
+            # Two complete programming-button press/hold/release cycles, as in
+            # upstream PR #79. Omitting either initial press or the final release
+            # leaves some classic Centronic receivers unable to learn the sender.
+            "TRAIN": (
+                COMMAND_PAIR,
+                COMMAND_PAIR2,
+                COMMAND_RELEASE,
+                COMMAND_PAIR,
+                COMMAND_PAIR2,
+                COMMAND_RELEASE,
+            ),
         }
         try:
             return commands[command]

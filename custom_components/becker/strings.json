@@ -2,18 +2,6 @@
   "title": "Becker Centronic USB",
   "config": {
     "step": {
-      "user": {
-        "title": "Set up Becker USB hub",
-        "description": "Select the Becker USB stick and an existing rolling-counter database. The UI will never create or replace this database.",
-        "data": {
-          "device": "Serial device",
-          "filename": "Existing counter database"
-        },
-        "data_description": {
-          "device": "Prefer the stable /dev/serial/by-id path.",
-          "filename": "Must be an existing centronic-stick.db inside the Home Assistant config folder."
-        }
-      },
       "import_yaml": {
         "title": "Import existing Becker setup",
         "description": "Found {cover_count} existing covers on {device}, using {database}. Continue to copy this setup into a passive UI hub. YAML remains active until you explicitly complete the migration."
@@ -28,6 +16,34 @@
           "intermediate_position": "Enable programmed intermediate position",
           "add_another": "Add another cover"
         }
+      },
+      "existing": {
+        "title": "Set up Becker USB hub",
+        "description": "Select the Becker USB stick and an existing rolling-counter database. The UI will never create or replace this database.",
+        "data": {
+          "device": "Serial device",
+          "filename": "Existing counter database"
+        },
+        "data_description": {
+          "device": "Prefer the stable /dev/serial/by-id path.",
+          "filename": "Must be an existing centronic-stick.db inside the Home Assistant config folder."
+        }
+      },
+      "user": {
+        "title": "Set up Becker Centronic USB",
+        "menu_options": {
+          "existing": "Use an existing counter database",
+          "new_hub": "Set up a new stick"
+        }
+      },
+      "new_hub": {
+        "title": "Set up a new Becker stick",
+        "description": "Use this only for a first installation. If this sender was used before, reuse its latest counter database instead. A new database cannot recover lost sender counters. No radio commands are sent here. After setup, open Configure → Pair a new receiver. Only one controller may use these sender identities.",
+        "data": {
+          "device": "Serial device",
+          "filename": "New counter database",
+          "confirm_new_database": "This is a first installation; no existing sender counters need to be preserved."
+        }
       }
     },
     "error": {
@@ -37,7 +53,10 @@
       "invalid_cover_config": "The existing cover configuration could not be imported safely.",
       "device_not_found": "The selected serial device is not currently available.",
       "duplicate_channel": "This channel has already been added.",
-      "sender_not_configured": "This sender unit is not paired in the selected database."
+      "sender_not_configured": "This sender unit is not paired in the selected database.",
+      "new_database_not_confirmed": "Confirm that this is a first installation. For a previously used sender, return and reuse its latest database.",
+      "database_exists": "A file already exists at this path. Use the existing-database option; it will not be overwritten.",
+      "database_creation_failed": "The new database could not be created. Check the path, free space and permissions."
     },
     "abort": {
       "already_configured": "This Becker USB hub is already configured.",
@@ -51,7 +70,9 @@
         "title": "Becker settings",
         "menu_options": {
           "hub": "USB hub and counter database",
-          "select_cover": "Configure a cover"
+          "select_cover": "Configure a cover",
+          "add_cover": "Add an already learned cover",
+          "pair_cover": "Pair a new receiver"
         }
       },
       "activate": {
@@ -108,6 +129,32 @@
           "intermediate_position_up": "Home Assistant position in percent for the programmed UP double-press target.",
           "intermediate_position_down": "Home Assistant position in percent for the programmed DOWN double-press target."
         }
+      },
+      "add_cover": {
+        "title": "Add an already learned cover",
+        "description": "Select the channel already learned by this receiver. This step sends no radio commands. To teach a receiver a new channel, use Pair a new receiver instead.",
+        "data": {
+          "friendly_name": "Name",
+          "channel": "Sender unit and channel",
+          "cover_type": "Cover type"
+        }
+      },
+      "pair_cover": {
+        "title": "Pair a new receiver",
+        "description": "Put only the intended receiver into programming mode using its existing master remote, following its manual. Select an unused channel. Checking the box and submitting sends one pairing sequence; the receiver may move to acknowledge it. Do not run another controller against the same stick or sender database.",
+        "data": {
+          "friendly_name": "Name",
+          "channel": "Sender unit and channel",
+          "cover_type": "Cover type",
+          "receiver_ready": "The intended receiver is in programming mode; send the pairing sequence."
+        }
+      },
+      "confirm_pairing": {
+        "title": "Confirm pairing of {name}",
+        "description": "Did the intended receiver physically acknowledge successful pairing as described in its manual? Home Assistant cannot confirm this. This step sends no further commands. If there was no acknowledgement, cancel and check the receiver before starting another pairing attempt.",
+        "data": {
+          "receiver_confirmed": "The intended receiver physically confirmed successful pairing."
+        }
       }
     },
     "error": {
@@ -118,7 +165,21 @@
       "device_not_found": "The selected serial device is not currently available.",
       "invalid_cover_config": "These cover settings are not valid.",
       "invalid_remote_id": "Use five hexadecimal characters, a colon, and one channel character, for example 12345:2.",
-      "tilt_requires_intermediate": "Intermediate tilt controls require programmed intermediate positions to be enabled."
+      "tilt_requires_intermediate": "Intermediate tilt controls require programmed intermediate positions to be enabled.",
+      "duplicate_or_unconfigured_channel": "Select an unused channel from the list.",
+      "name_required": "Enter a name.",
+      "pairing_not_ready": "Confirm that the intended receiver is ready before sending.",
+      "hub_not_ready": "The selected Becker hub is not active. Check the integration status first.",
+      "pairing_failed": "The pairing sequence could not be completed. Some counters may have been used. Check the receiver before explicitly retrying.",
+      "receiver_not_confirmed": "Confirm only after the receiver physically acknowledged pairing."
+    },
+    "abort": {
+      "invalid_database": "The existing counter database is missing or invalid. Restore access to the latest database; do not create a replacement.",
+      "no_channels_available": "No suitable channels are available. For a new sender, use Pair a new receiver.",
+      "pairing_not_started": "No successful pairing sequence is awaiting confirmation.",
+      "channel_already_added": "This channel has already been added.",
+      "hub_changed": "The hub changed during pairing. Check its current settings before adding the cover.",
+      "sender_not_configured": "The selected sender is no longer configured in the database."
     }
   },
   "selector": {
@@ -133,6 +194,19 @@
         "none": "Disabled",
         "intermediate": "Programmed intermediate positions",
         "blind": "Blind tilt with short pulse"
+      }
+    }
+  },
+  "issues": {
+    "host_reboot": {
+      "title": "Check the Becker USB stick after a host restart",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Check the Becker USB stick after a host restart",
+            "description": "The Home Assistant host restarted. The Becker USB stick may be visible while unable to transmit. Reconnect it and physically verify one cover before relying on normal operation. Home Assistant cannot confirm radio reception. Confirm only after completing this check. A Core restart does not clear this reminder."
+          }
+        }
       }
     }
   }

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import sqlite3
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, override
@@ -71,6 +73,8 @@ from .const import (
 )
 from .cover import COVER_SCHEMA, serialize_platform_config
 from .pybecker.becker import CHANNEL_PATTERN
+from .pybecker.database import Database
+from .rf_device import PyBecker
 
 EXPECTED_UNIT_CODES = [f"1737{suffix}" for suffix in "bcdef"]
 
@@ -85,6 +89,32 @@ class DatabaseOutsideConfigError(ValueError):
 
 class InvalidDatabaseError(ValueError):
     """Raised when a file is not a valid Becker rolling-counter database."""
+
+
+def create_new_database(config_dir: str, filename: str) -> DatabaseInfo:
+    """Publish a complete fresh database exclusively; never replace any file."""
+    root = Path(config_dir).resolve()
+    candidate = Path(filename)
+    if not candidate.is_absolute():
+        candidate = root / candidate
+    # Check the resolved parent but retain the basename to reject broken symlinks.
+    candidate = candidate.parent.resolve() / candidate.name
+    if not candidate.is_relative_to(root):
+        raise DatabaseOutsideConfigError(filename)
+    if os.path.lexists(candidate):
+        raise FileExistsError(filename)
+    fd, temporary = tempfile.mkstemp(prefix=".becker-new-", suffix=".db", dir=candidate.parent)
+    os.close(fd)
+    try:
+        with Database(temporary):
+            pass
+        validate_database(config_dir, temporary)
+        # Hard-link publication is atomic and refuses an existing destination,
+        # including a file created by another flow since the check above.
+        os.link(temporary, candidate)
+    finally:
+        os.unlink(temporary)
+    return validate_database(config_dir, str(candidate))
 
 
 @dataclass(frozen=True, slots=True)
@@ -257,9 +287,7 @@ def update_cover_options(cover: dict[str, Any], user_input: dict[str, Any]) -> d
     updated[CONF_TILT_BLIND] = tilt_mode == TILT_MODE_BLIND
 
     normalized = COVER_SCHEMA(updated)
-    return serialize_platform_config({CONF_COVERS: {"cover": normalized}})[CONF_COVERS][
-        "cover"
-    ]
+    return serialize_platform_config({CONF_COVERS: {"cover": normalized}})[CONF_COVERS]["cover"]
 
 
 async def _async_database_info(hass: HomeAssistant, filename: str) -> DatabaseInfo:
@@ -286,13 +314,75 @@ class BeckerConfigFlow(ConfigFlow, domain=DOMAIN):
 
     @override
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Import active YAML automatically or configure a new hub."""
+        """Choose safe reuse or an explicitly confirmed first installation."""
         if self._async_current_entries():
             return self.async_abort(reason="single_instance_allowed")
 
         yaml_config = self.hass.data.get(DOMAIN, {}).get(DATA_YAML_CONFIG)
         if yaml_config is not None and user_input is None:
             return await self.async_step_import_yaml()
+
+        if user_input is not None:
+            return await self.async_step_existing(user_input)
+        return self.async_show_menu(step_id="user", menu_options=["existing", "new_hub"])
+
+    async def async_step_new_hub(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Create a fresh, empty hub without sending any radio command."""
+        if self._async_current_entries():
+            return self.async_abort(reason="single_instance_allowed")
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if not user_input.get("confirm_new_database"):
+                errors["base"] = "new_database_not_confirmed"
+            elif not await self.hass.async_add_executor_job(
+                os.path.exists, user_input[CONF_DEVICE]
+            ):
+                errors[CONF_DEVICE] = "device_not_found"
+            else:
+                await self.async_set_unique_id(HUB_UNIQUE_ID)
+                self._abort_if_unique_id_configured()
+                try:
+                    database = await self.hass.async_add_executor_job(
+                        create_new_database, self.hass.config.config_dir, user_input[CONF_FILENAME]
+                    )
+                except FileExistsError:
+                    errors[CONF_FILENAME] = "database_exists"
+                except DatabaseOutsideConfigError:
+                    errors[CONF_FILENAME] = "database_outside_config"
+                except OSError, ValueError:
+                    errors[CONF_FILENAME] = "database_creation_failed"
+                else:
+                    return self.async_create_entry(
+                        title=DEFAULT_HUB_TITLE,
+                        data={
+                            CONF_DEVICE: user_input[CONF_DEVICE],
+                            CONF_FILENAME: database.filename,
+                            CONF_COVERS: {},
+                            CONF_MIGRATION_PENDING: False,
+                        },
+                    )
+        return self.async_show_form(
+            step_id="new_hub",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_DEVICE): SerialPortSelector(),
+                    vol.Required(
+                        CONF_FILENAME, default=self.hass.config.path("centronic-stick.db")
+                    ): TextSelector(),
+                    vol.Required("confirm_new_database", default=False): BooleanSelector(),
+                }
+            ),
+            errors=errors,
+        )
+
+    async def async_step_existing(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Reuse a database without creating, resetting or changing it."""
+        if self._async_current_entries():
+            return self.async_abort(reason="single_instance_allowed")
 
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -308,6 +398,13 @@ class BeckerConfigFlow(ConfigFlow, domain=DOMAIN):
                         CONF_FILENAME: database.filename,
                     }
                     self._configured_units = database.configured_units
+                    if not self._configured_units:
+                        await self.async_set_unique_id(HUB_UNIQUE_ID)
+                        self._abort_if_unique_id_configured()
+                        return self.async_create_entry(
+                            title=DEFAULT_HUB_TITLE,
+                            data={**self._hub_data, CONF_COVERS: {}, CONF_MIGRATION_PENDING: False},
+                        )
                     return await self.async_step_cover()
             except DatabaseMissingError:
                 errors[CONF_FILENAME] = "database_missing"
@@ -323,7 +420,7 @@ class BeckerConfigFlow(ConfigFlow, domain=DOMAIN):
             }
         )
         return self.async_show_form(
-            step_id="user",
+            step_id="existing",
             data_schema=self.add_suggested_values_to_schema(schema, user_input or {}),
             errors=errors,
         )
@@ -425,9 +522,7 @@ class BeckerConfigFlow(ConfigFlow, domain=DOMAIN):
                         mode=SelectSelectorMode.DROPDOWN,
                     )
                 ),
-                vol.Required(
-                    CONF_COVER_TYPE, default=COVER_TYPE_SHUTTER
-                ): SelectSelector(
+                vol.Required(CONF_COVER_TYPE, default=COVER_TYPE_SHUTTER): SelectSelector(
                     SelectSelectorConfig(
                         options=[COVER_TYPE_SHUTTER, COVER_TYPE_BLIND],
                         translation_key="cover_type",
@@ -452,6 +547,10 @@ class BeckerOptionsFlow(OptionsFlow):
     def __init__(self) -> None:
         self._selected_cover: str | None = None
         self._pending_cover_input: dict[str, Any] | None = None
+        self._new_cover: dict[str, Any] | None = None
+        self._pairing_sent = False
+        self._pairing_lock = asyncio.Lock()
+        self._paired_hub: tuple[str, str] | None = None
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Choose the correct options form for the entry state."""
@@ -459,8 +558,137 @@ class BeckerOptionsFlow(OptionsFlow):
             return await self.async_step_activate(user_input)
         return self.async_show_menu(
             step_id="init",
-            menu_options=["hub", "select_cover"],
+            menu_options=["hub", "add_cover", "pair_cover", "select_cover"],
         )
+
+    async def _async_new_cover(
+        self, user_input: dict[str, Any] | None, *, pair: bool
+    ) -> ConfigFlowResult:
+        """Prepare one unused channel; only explicit pairing transmits."""
+        if pair and self._pairing_sent:
+            return await self.async_step_confirm_pairing()
+        current = {**self.config_entry.data, **self.config_entry.options}
+        errors: dict[str, str] = {}
+        try:
+            database = await _async_database_info(self.hass, current[CONF_FILENAME])
+        except DatabaseMissingError, DatabaseOutsideConfigError, InvalidDatabaseError:
+            return self.async_abort(reason="invalid_database")
+        used = {c[CONF_CHANNEL] for c in current[CONF_COVERS].values()}
+        units = range(1, 6) if pair else sorted(database.configured_units)
+        channels = [
+            f"{unit}:{channel}"
+            for unit in units
+            for channel in range(1, 8)
+            if f"{unit}:{channel}" not in used
+        ]
+        if not channels:
+            return self.async_abort(reason="no_channels_available")
+        if user_input is not None:
+            if user_input[CONF_CHANNEL] not in channels:
+                errors[CONF_CHANNEL] = "duplicate_or_unconfigured_channel"
+            elif not user_input[CONF_FRIENDLY_NAME].strip():
+                errors[CONF_FRIENDLY_NAME] = "name_required"
+            elif pair and not user_input.get("receiver_ready"):
+                errors["base"] = "pairing_not_ready"
+            else:
+                self._new_cover = {
+                    CONF_FRIENDLY_NAME: user_input[CONF_FRIENDLY_NAME].strip(),
+                    CONF_CHANNEL: user_input[CONF_CHANNEL],
+                    CONF_COVER_TYPE: user_input[CONF_COVER_TYPE],
+                }
+                if not pair:
+                    return await self._async_save_new_cover()
+                if (
+                    PyBecker.becker is None
+                    or PyBecker._hass is not self.hass
+                    or PyBecker._filename != current[CONF_FILENAME]
+                    or PyBecker._device != current[CONF_DEVICE]
+                ):
+                    errors["base"] = "hub_not_ready"
+                else:
+                    try:
+                        await PyBecker.becker.pair(self._new_cover[CONF_CHANNEL])
+                    except RuntimeError, OSError:
+                        errors["base"] = "pairing_failed"
+                    else:
+                        self._pairing_sent = True
+                        self._paired_hub = (current[CONF_DEVICE], current[CONF_FILENAME])
+                        return await self.async_step_confirm_pairing()
+        fields = {
+            vol.Required(CONF_FRIENDLY_NAME): TextSelector(),
+            vol.Required(CONF_CHANNEL): SelectSelector(
+                SelectSelectorConfig(options=channels, mode=SelectSelectorMode.DROPDOWN)
+            ),
+            vol.Required(CONF_COVER_TYPE, default=COVER_TYPE_SHUTTER): SelectSelector(
+                SelectSelectorConfig(
+                    options=[COVER_TYPE_SHUTTER, COVER_TYPE_BLIND],
+                    translation_key="cover_type",
+                    mode=SelectSelectorMode.DROPDOWN,
+                )
+            ),
+        }
+        if pair:
+            fields[vol.Required("receiver_ready", default=False)] = BooleanSelector()
+        return self.async_show_form(
+            step_id="pair_cover" if pair else "add_cover",
+            data_schema=self.add_suggested_values_to_schema(vol.Schema(fields), user_input or {}),
+            errors=errors,
+        )
+
+    async def async_step_add_cover(self, user_input=None) -> ConfigFlowResult:
+        """Add an already learned channel without any radio command."""
+        return await self._async_new_cover(user_input, pair=False)
+
+    async def async_step_pair_cover(self, user_input=None) -> ConfigFlowResult:
+        """Send one TRAIN sequence only after the user readies the receiver."""
+        async with self._pairing_lock:
+            return await self._async_new_cover(user_input, pair=True)
+
+    async def async_step_confirm_pairing(self, user_input=None) -> ConfigFlowResult:
+        """Acknowledge the receiver physically; this step never transmits."""
+        if self._new_cover is None or not self._pairing_sent:
+            return self.async_abort(reason="pairing_not_started")
+        errors = {}
+        if user_input is not None:
+            if user_input.get("receiver_confirmed"):
+                return await self._async_save_new_cover()
+            errors["base"] = "receiver_not_confirmed"
+        return self.async_show_form(
+            step_id="confirm_pairing",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("receiver_confirmed", default=False): BooleanSelector(),
+                }
+            ),
+            description_placeholders={"name": self._new_cover[CONF_FRIENDLY_NAME]},
+            errors=errors,
+        )
+
+    async def _async_save_new_cover(self) -> ConfigFlowResult:
+        """Validate persisted sender state again and retain all existing covers."""
+        assert self._new_cover is not None
+        current = {**self.config_entry.data, **self.config_entry.options}
+        if self._paired_hub is not None and self._paired_hub != (
+            current[CONF_DEVICE],
+            current[CONF_FILENAME],
+        ):
+            return self.async_abort(reason="hub_changed")
+        try:
+            database = await _async_database_info(self.hass, current[CONF_FILENAME])
+        except DatabaseMissingError, DatabaseOutsideConfigError, InvalidDatabaseError:
+            return self.async_abort(reason="invalid_database")
+        if _unit_from_channel(self._new_cover[CONF_CHANNEL]) not in database.configured_units:
+            return self.async_abort(reason="sender_not_configured")
+        covers = dict(current[CONF_COVERS])
+        if self._new_cover[CONF_CHANNEL] in {c[CONF_CHANNEL] for c in covers.values()}:
+            return self.async_abort(reason="channel_already_added")
+        object_id = slugify(self._new_cover[CONF_FRIENDLY_NAME]) or "cover"
+        if object_id in covers:
+            object_id = f"{object_id}_{self._new_cover[CONF_CHANNEL].replace(':', '_')}"
+        covers[object_id] = self._new_cover
+        options = dict(self.config_entry.options)
+        options[CONF_COVERS] = prepare_covers(covers, database.configured_units)
+        return self.async_create_entry(data=options)
 
     async def async_step_activate(
         self, user_input: dict[str, Any] | None = None
@@ -641,9 +869,7 @@ class BeckerOptionsFlow(OptionsFlow):
                         mode=NumberSelectorMode.BOX,
                     )
                 ),
-                vol.Optional(CONF_VALUE_TEMPLATE): TextSelector(
-                    TextSelectorConfig(multiline=True)
-                ),
+                vol.Optional(CONF_VALUE_TEMPLATE): TextSelector(TextSelectorConfig(multiline=True)),
                 vol.Optional(CONF_REMOTE_ID): TextSelector(),
                 vol.Optional(CONF_SUN_PROTECTION_POSITION): NumberSelector(
                     NumberSelectorConfig(
